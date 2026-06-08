@@ -1,0 +1,1654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Cribbage">
+<title>Cribbage Scorer</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --panel: #fffdf7;
+    --ink: #2a2a2a;
+    --muted: #6b6b6b;
+    --accent: #7A8B5C;
+    --accent-dark: #5e6e44;
+    --p1: #3a6ea5;
+    --p2: #d96a9c;
+    --line: #d8d3c5;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; overscroll-behavior: none; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    /* Lock the page: no document rubber-band. Scrolling happens only inside
+       #scroll, and only when the user deliberately drags. */
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+  #scroll {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: none;
+  }
+  /* Stability: kill tap zoom/highlight, no text selection on controls */
+  button, .peg-btn, .card-btn, .suit-btn, .player-pill, .mode-tog, .tab-btn,
+  .card-slot, .color-swatch {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input { font-size: 16px; }
+
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .02em;
+  }
+  .tabs { display: flex; gap: 6px; }
+  .tab-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 10px 18px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; }
+  .tab-btn:hover:not(.active) { background: #ece8db; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 10px 12px 18px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .card-box {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 12px;
+    box-shadow: var(--shadow);
+    margin-bottom: 8px;
+  }
+  .card-box h3 {
+    margin: 0 0 10px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  /* Compact score strip ABOVE the board */
+  .score-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 5px 12px;
+  }
+  .score-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .score-name-wrap { display: flex; align-items: center; gap: 6px; }
+  .score-name-wrap input {
+    border: none;
+    background: transparent;
+    text-align: left;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink);
+    width: 72px;
+    border-bottom: 1px dashed var(--line);
+    padding: 2px 2px;
+  }
+  .score-name-wrap input:focus { outline: none; border-bottom-color: var(--accent); }
+  .score-value {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1;
+    min-width: 2ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .color-swatch {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    border: 1px solid #fff;
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: pointer; padding: 0; flex-shrink: 0;
+  }
+  .color-popover {
+    position: absolute;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.1);
+    padding: 8px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    z-index: 200;
+  }
+  .color-popover button {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    cursor: pointer; padding: 0;
+  }
+  .score-divider { font-size: 15px; color: var(--muted); }
+
+  /* Board */
+  .board-wrap { width: 100%; max-width: 800px; margin: 0 auto; }
+  svg.board { width: 100%; height: auto; display: block; }
+
+  /* Scoring panel */
+  .player-selector { display: flex; gap: 8px; margin-bottom: 8px; }
+  .player-pill {
+    flex: 1;
+    padding: 11px 10px;
+    font-size: 17px;
+    font-weight: 700;
+    border: 2px solid var(--line);
+    background: #fff;
+    border-radius: 10px;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .player-pill.active { color: #fff; border-color: transparent; }
+
+  .mode-toggle {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+  }
+  .mode-tog {
+    flex: 1;
+    padding: 10px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .mode-tog.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .mode-content { display: none; }
+  .mode-content.active { display: block; }
+
+  .btn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .peg-btn {
+    padding: 16px 6px;
+    min-height: 62px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 17px;
+    color: var(--ink);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .peg-btn:active { background: #e9e4d4; }
+  .peg-btn .pts {
+    font-weight: 800;
+    color: var(--accent-dark);
+    font-size: 17px;
+  }
+
+  .pending-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    background: #f0ecdd;
+    padding: 8px 10px;
+    border-radius: 10px;
+  }
+  .pending-display { font-size: 15px; color: var(--muted); flex-shrink: 0; }
+  .pending-display strong { color: var(--ink); font-size: 22px; margin: 0 6px; }
+  .commit-btn {
+    padding: 12px 14px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 700;
+    flex: 1;
+    min-width: 160px;
+  }
+  .commit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .clear-pending-btn {
+    padding: 12px 14px;
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+  }
+
+  .custom-row { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
+  .custom-row input {
+    flex: 1;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 17px;
+  }
+  .custom-row button {
+    padding: 14px 18px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .undo-btn {
+    margin-top: 8px;
+    padding: 10px;
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    width: 100%;
+  }
+  .undo-btn:active { background: #f0ecdd; }
+
+  /* Card picker */
+  .card-slots { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .card-slot {
+    min-width: 64px;
+    height: 88px;
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    background: #fff;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .card-slot.filled { border-style: solid; font-weight: 700; }
+  .card-slot.cut { border-color: var(--accent); }
+  .slot-label {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+  }
+  .crib-row { display: flex; gap: 8px; align-items: center; font-size: 15px; color: var(--muted); margin: 12px 0; }
+  .crib-row input { width: 22px; height: 22px; }
+  .suit-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+  .suit-btn {
+    padding: 16px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 26px;
+  }
+  .suit-btn.active { background: var(--accent); color: #fff !important; border-color: var(--accent); }
+  .card-grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 5px; margin-top: 8px; }
+  .card-btn {
+    padding: 16px 2px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 16px;
+    text-align: center;
+    font-weight: 700;
+  }
+  .card-btn:active { background: #e9e4d4; }
+  .calc-result { background: #f0ecdd; border-radius: 10px; padding: 14px 16px; font-size: 15px; margin-top: 12px; }
+  .calc-result .total-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .calc-result .total-line strong { color: var(--accent-dark); font-size: 26px; }
+  .calc-result .total-line .total-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .breakdown { font-size: 15px; color: var(--ink); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .breakdown .bd-label { color: var(--muted); }
+  .breakdown .bd-pts { font-weight: 600; color: var(--accent-dark); text-align: right; }
+  .breakdown .bd-zero { opacity: .4; }
+
+  /* Game controls */
+  .game-controls { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .game-controls button {
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .game-controls button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .game-controls button.danger { color: #b54a3a; border-color: #e0c0b8; }
+
+  /* Numeric field + keypad */
+  .num-field {
+    flex: 1;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 17px;
+    background: #fff;
+    color: var(--muted);
+    text-align: left;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .keypad-value {
+    font-size: 44px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    margin: 6px 0 2px;
+  }
+  .keypad-label { color: var(--muted); font-size: 14px; text-align: center; }
+  .keypad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
+  .keypad-grid button {
+    padding: 20px 0;
+    font-size: 24px;
+    font-weight: 700;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 12px;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .keypad-grid button:active { background: #e9e4d4; }
+  .keypad-grid button.kp-fn { color: var(--muted); font-size: 20px; }
+
+  /* Winner modal */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(30,28,22,.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 500;
+    padding: 24px;
+  }
+  .modal-card {
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 28px 26px;
+    max-width: 380px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 12px 40px rgba(0,0,0,.3);
+  }
+  .modal-emoji { font-size: 52px; line-height: 1; margin-bottom: 6px; }
+  .modal-card h2 { margin: 6px 0 4px; font-size: 26px; }
+  .modal-card p { margin: 0 0 20px; color: var(--muted); font-size: 15px; }
+  .modal-card .primary-btn {
+    display: block;
+    width: 100%;
+    padding: 16px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 17px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .modal-card .text-btn {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    padding: 12px;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  /* Rules */
+  .rules-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .rules-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; box-shadow: var(--shadow); }
+  .rules-card h2 { margin: 0 0 12px; font-size: 17px; color: var(--accent-dark); border-bottom: 2px solid var(--accent); padding-bottom: 6px; }
+  .rules-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  .rules-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: top; }
+  .rules-table td:last-child { text-align: right; font-weight: 700; color: var(--accent-dark); white-space: nowrap; }
+  .rules-note { font-size: 12px; color: var(--muted); margin-top: 12px; line-height: 1.5; }
+
+  /* History */
+  .history-section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; box-shadow: var(--shadow); margin-bottom: 16px; }
+  .history-section h2 { margin: 0 0 14px; font-size: 16px; }
+  .stats-toggle { display: flex; gap: 6px; margin-bottom: 12px; max-width: 320px; }
+  .stats-toggle button { flex: 1; padding: 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--muted); font-weight: 600; }
+  .stats-toggle button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .mmm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 460px; }
+  .mmm-item { text-align: center; }
+  .mmm-label { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .06em; }
+  .mmm-value { font-size: 26px; font-weight: 600; }
+  .history-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .history-table th, .history-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--line); }
+  .history-table th { background: #ece8db; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .history-table .winner { font-weight: 700; }
+  .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px; }
+  .export-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .export-row button { padding: 10px 14px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--muted); }
+  .export-row button:active { background: #f0ecdd; }
+
+  @media (min-width: 1000px) {
+    .btn-grid { grid-template-columns: repeat(5, 1fr); }
+  }
+  @media (max-width: 900px) {
+    .rules-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .btn-grid { grid-template-columns: repeat(3, 1fr); }
+    .card-grid { grid-template-columns: repeat(7, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div id="scroll">
+<header>
+  <h1>Cribbage <span id="ver" style="font-size:11px;color:var(--muted);font-weight:500;">v7</span></h1>
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="main">Game</button>
+    <button class="tab-btn" data-tab="rules">Rules</button>
+    <button class="tab-btn" data-tab="history">History</button>
+  </div>
+</header>
+
+<main>
+  <!-- MAIN TAB -->
+  <div class="tab-panel active" id="tab-main">
+
+    <!-- Compact score strip ABOVE board -->
+    <div class="card-box score-strip">
+      <div class="score-block">
+        <div class="score-name-wrap">
+          <button class="color-swatch" id="swatch1" title="Change color"></button>
+          <input type="text" id="name1" value="Dave" />
+        </div>
+        <div class="score-value" id="score1">0</div>
+      </div>
+      <div class="score-divider">vs</div>
+      <div class="score-block">
+        <div class="score-value" id="score2">0</div>
+        <div class="score-name-wrap">
+          <input type="text" id="name2" value="Jen" />
+          <button class="color-swatch" id="swatch2" title="Change color"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Board -->
+    <div class="card-box">
+      <div class="board-wrap">
+        <svg class="board" viewBox="0 0 1000 210" id="board-svg"></svg>
+      </div>
+    </div>
+
+    <!-- Combined scoring panel -->
+    <div class="card-box">
+      <div class="player-selector">
+        <button class="player-pill active" data-player="1" id="pill1">Dave</button>
+        <button class="player-pill" data-player="2" id="pill2">Jen</button>
+      </div>
+
+      <div class="mode-toggle">
+        <button class="mode-tog active" data-mode="play">Play</button>
+        <button class="mode-tog" data-mode="show-btn">Show</button>
+        <button class="mode-tog" data-mode="show-card">Hand</button>
+      </div>
+
+      <div class="mode-content active" data-mode="play">
+        <div class="btn-grid" id="btn-grid-play"></div>
+        <div class="pending-row">
+          <div class="pending-display">Pending: <strong id="pending-play">0</strong>pts</div>
+          <button id="commit-play" class="commit-btn" disabled>Score <span id="commit-play-pts">0</span> for <span id="commit-play-name">Dave</span></button>
+          <button id="clear-play" class="clear-pending-btn">Clear</button>
+        </div>
+      </div>
+
+      <div class="mode-content" data-mode="show-btn">
+        <div class="btn-grid" id="btn-grid-show"></div>
+        <div class="pending-row">
+          <div class="pending-display">Pending: <strong id="pending-show">0</strong>pts</div>
+          <button id="commit-show" class="commit-btn" disabled>Score <span id="commit-show-pts">0</span> for <span id="commit-show-name">Dave</span></button>
+          <button id="clear-show" class="clear-pending-btn">Clear</button>
+        </div>
+        <div class="custom-row" style="margin-top:14px;">
+          <button id="show-total-display" class="num-field">Tap to enter total show count</button>
+        </div>
+      </div>
+
+      <div class="mode-content" data-mode="show-card">
+        <div class="card-picker" id="card-picker"></div>
+      </div>
+
+      <button class="undo-btn" id="undo-btn">Undo last</button>
+    </div>
+
+    <div class="game-controls">
+      <button class="primary" id="finish-game">Finish &amp; save game</button>
+      <button id="new-game">New game (reset board)</button>
+      <button class="danger" id="abandon-game">Abandon game (no save)</button>
+    </div>
+  </div>
+
+  <!-- RULES TAB -->
+  <div class="tab-panel" id="tab-rules">
+    <div class="rules-grid">
+      <div class="rules-card">
+        <h2>Pegging (during play)</h2>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">Scored as each card is laid down. Running total cannot exceed 31.</p>
+        <table class="rules-table">
+          <tr><td>Running total = 15</td><td>2</td></tr>
+          <tr><td>Running total = 31 (exact)</td><td>2</td></tr>
+          <tr><td>Pair (two same rank in a row)</td><td>2</td></tr>
+          <tr><td>Three of a kind (pair royal)</td><td>6</td></tr>
+          <tr><td>Four of a kind (double pair royal)</td><td>12</td></tr>
+          <tr><td>Run of 3 (consecutive, any order)</td><td>3</td></tr>
+          <tr><td>Run of 4</td><td>4</td></tr>
+          <tr><td>Run of 5</td><td>5</td></tr>
+          <tr><td>Run of 6 or 7</td><td>6 or 7</td></tr>
+          <tr><td>"Go" — opponent can't play under 31</td><td>1</td></tr>
+          <tr><td>Last card of the hand (not 31)</td><td>1</td></tr>
+          <tr><td>His heels (dealer cuts a jack)</td><td>2 to dealer</td></tr>
+        </table>
+        <div class="rules-note">
+          A run during pegging counts even if cards were played out of order, as long as the last N cards form an unbroken sequence with no other cards interrupting. Suits don't matter for runs in pegging.
+        </div>
+      </div>
+
+      <div class="rules-card">
+        <h2>The Show (counting hands)</h2>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">Each player counts their hand + the cut card. Dealer counts the crib last. Highest possible hand: 29.</p>
+        <table class="rules-table">
+          <tr><td>Each combination summing to 15</td><td>2</td></tr>
+          <tr><td>Each pair</td><td>2</td></tr>
+          <tr><td>Three of a kind</td><td>6</td></tr>
+          <tr><td>Four of a kind</td><td>12</td></tr>
+          <tr><td>Run of 3 (per combination)</td><td>3</td></tr>
+          <tr><td>Run of 4</td><td>4</td></tr>
+          <tr><td>Run of 5</td><td>5</td></tr>
+          <tr><td>Flush — 4 in hand same suit</td><td>4</td></tr>
+          <tr><td>Flush — 4 hand + cut card all same suit</td><td>5</td></tr>
+          <tr><td>Flush in crib (must be all 5)</td><td>5</td></tr>
+          <tr><td>Nobs (jack in hand matching cut suit)</td><td>1</td></tr>
+        </table>
+        <div class="rules-note">
+          Face cards (J/Q/K) all count as 10 toward 15s. Aces count as 1. Pairs and runs are by rank only.
+          Common shorthand: double run (run of 3 + pair) = 8; double-double run (run of 3 + two pairs) = 12; triple run (run of 3 + three of a kind) = 15; quadruple run (run of 4 + pair) = 10.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY TAB -->
+  <div class="tab-panel" id="tab-history">
+    <div class="history-section">
+      <h2>Show Counts (pooled)</h2>
+      <div class="stats-toggle">
+        <button id="stats-game" class="active">This game</button>
+        <button id="stats-all">All-time</button>
+      </div>
+      <div class="mmm-grid">
+        <div class="mmm-item"><div class="mmm-label">Mean</div><div class="mmm-value" id="stat-mean">—</div></div>
+        <div class="mmm-item"><div class="mmm-label">Median</div><div class="mmm-value" id="stat-median">—</div></div>
+        <div class="mmm-item"><div class="mmm-label">Mode</div><div class="mmm-value" id="stat-mode">—</div></div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:8px;" id="stat-n">n = 0 show counts</div>
+    </div>
+
+    <div class="history-section">
+      <h2>Saved games</h2>
+      <div id="games-list"></div>
+      <div class="export-row">
+        <button id="export-json">Export JSON</button>
+        <button id="import-json">Import JSON</button>
+        <button id="clear-all" class="danger">Clear all history</button>
+        <input type="file" id="import-file" accept="application/json" style="display:none;" />
+      </div>
+    </div>
+  </div>
+</main>
+</div><!-- /#scroll -->
+
+<!-- Numeric keypad (10-key) for manual show count -->
+<div id="keypad-modal" class="modal-overlay" style="display:none;">
+  <div class="modal-card keypad-card">
+    <div class="keypad-label">Show count for <span id="keypad-name">Dave</span></div>
+    <div class="keypad-value" id="keypad-value">0</div>
+    <div class="keypad-grid">
+      <button data-k="1">1</button>
+      <button data-k="2">2</button>
+      <button data-k="3">3</button>
+      <button data-k="4">4</button>
+      <button data-k="5">5</button>
+      <button data-k="6">6</button>
+      <button data-k="7">7</button>
+      <button data-k="8">8</button>
+      <button data-k="9">9</button>
+      <button data-k="clear" class="kp-fn">C</button>
+      <button data-k="0">0</button>
+      <button data-k="back" class="kp-fn">⌫</button>
+    </div>
+    <button class="primary-btn" id="keypad-log">Log <span id="keypad-logval">0</span></button>
+    <button class="text-btn" id="keypad-cancel">Cancel</button>
+  </div>
+</div>
+
+<!-- Winner modal -->
+<div id="win-modal" class="modal-overlay" style="display:none;">
+  <div class="modal-card">
+    <div class="modal-emoji">🎉</div>
+    <h2 id="win-title">Winner</h2>
+    <p id="win-sub"></p>
+    <button class="primary-btn" id="win-new">Start new game</button>
+    <button class="text-btn" id="win-undo">That was a misclick — undo</button>
+  </div>
+</div>
+
+<script>
+/* ============================================
+   STATE
+   ============================================ */
+const STORAGE_KEY = "cribbage_data_v1";
+const DEFAULT_COLOR_1 = "#3a6ea5"; // Dave blue
+const DEFAULT_COLOR_2 = "#d96a9c"; // Jen pink
+
+const COLOR_PALETTE = [
+  "#3a6ea5","#d96a9c","#c8553d","#7A8B5C",
+  "#7e57c2","#2a9d8f","#e87b35","#4a4a4a",
+];
+
+let state = {
+  current: {
+    name1: "Dave",
+    name2: "Jen",
+    color1: DEFAULT_COLOR_1,
+    color2: DEFAULT_COLOR_2,
+    score1: 0,
+    score2: 0,
+    showCounts: [],
+    history: [],
+  },
+  games: [],
+};
+
+// Local-only UI state, not persisted
+let activePlayer = 1;
+let pickerState = { cards: [null,null,null,null], cut: null, suit: "S", isCrib: false };
+let statsScope = "game";
+let pendingPlay = 0;
+let pendingShow = 0;
+let gameEnded = false;        // true once someone has reached 121 this game
+let endedWinnerIsP1 = null;   // for misclick undo
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      state = Object.assign(state, data);
+      if (!state.current.color1) state.current.color1 = DEFAULT_COLOR_1;
+      if (!state.current.color2) state.current.color2 = DEFAULT_COLOR_2;
+    }
+  } catch (e) { console.warn("load failed", e); }
+  // If a finished game is loaded, mark ended so we don't re-popup / re-save.
+  if (state.current.score1 >= 121 || state.current.score2 >= 121) gameEnded = true;
+}
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  catch (e) { console.warn("save failed", e); }
+}
+
+/* ============================================
+   BOARD RENDER — traditional 2-track serpentine
+   ============================================ */
+const BOARD_W = 1000, BOARD_H = 210;
+const PAD_X = 64;
+const LANE_Y = [160, 105, 50];   // serpentine order: bottom(0), middle(1), top(2)
+const HOLES  = [40, 40, 41];     // lane0: 1-40, lane1: 41-80, lane2: 81-121
+const ROW_OFFSET = { 1: -8, 2: 8 }; // player rows within each lane band (tight)
+// Each player gets a tinted "street"; empty holes are a darker shade of the
+// street so the pegs (player colors) really pop.
+const LANE_BAND = { 1: "#cfe6bd", 2: "#fbeaa6" }; // Dave green, Jen yellow
+const LANE_HOLE = { 1: "#9cc183", 2: "#e6c64f" }; // darker than the street
+
+function dxFor(lane) { return (BOARD_W - 2 * PAD_X) / (HOLES[lane] - 1); }
+
+// Position of a given score (0..121) on a player's track
+function holePos(player, score) {
+  score = Math.max(0, Math.min(121, score));
+  const off = ROW_OFFSET[player];
+  if (score === 0) return { x: PAD_X - dxFor(0), y: LANE_Y[0] + off };
+  if (score <= 40)  return { x: PAD_X + (score - 1) * dxFor(0), y: LANE_Y[0] + off };
+  if (score <= 80)  return { x: (BOARD_W - PAD_X) - (score - 41) * dxFor(1), y: LANE_Y[1] + off };
+  return { x: PAD_X + (score - 81) * dxFor(2), y: LANE_Y[2] + off };
+}
+
+function renderBoard() {
+  const svg = document.getElementById("board-svg");
+  const ns = "http://www.w3.org/2000/svg";
+  svg.innerHTML = "";
+
+  // Board backing
+  const bg = document.createElementNS(ns, "rect");
+  bg.setAttribute("x", 6); bg.setAttribute("y", 6);
+  bg.setAttribute("width", BOARD_W - 12); bg.setAttribute("height", BOARD_H - 12);
+  bg.setAttribute("rx", 18);
+  bg.setAttribute("fill", "#f7f1e2");
+  bg.setAttribute("stroke", "#d9cdb0");
+  bg.setAttribute("stroke-width", "2");
+  svg.appendChild(bg);
+
+  function el(tag, attrs, text) {
+    const e = document.createElementNS(ns, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  }
+
+  function trackPath(player) {
+    let d = "";
+    for (let s = 0; s <= 121; s++) {
+      const p = holePos(player, s);
+      d += (s === 0 ? "M" : "L") + p.x.toFixed(1) + " " + p.y.toFixed(1) + " ";
+    }
+    return d;
+  }
+
+  // Tinted "streets" first (one per player), so they sit behind the holes/pegs.
+  [1, 2].forEach(player => {
+    el("path", { d: trackPath(player), fill: "none", stroke: LANE_BAND[player],
+      "stroke-width": 13, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  });
+
+  // Empty holes — a darker shade of each street.
+  [1, 2].forEach(player => {
+    const hc = LANE_HOLE[player];
+    for (let s = 1; s <= 121; s++) {
+      const p = holePos(player, s);
+      const big = s % 5 === 0;
+      el("circle", { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: big ? 3.8 : 3.0,
+        fill: hc, stroke: hc, "stroke-width": 0.5 });
+    }
+    const sp = holePos(player, 0);
+    el("circle", { cx: sp.x.toFixed(1), cy: sp.y.toFixed(1), r: 3.4, fill: "#fff", stroke: hc, "stroke-width": 1.3 });
+  });
+
+  // Milestone numbers
+  [[30,0],[60,1],[90,2],[120,2]].forEach(([s]) => {
+    const p = holePos(1, s);
+    el("text", { x: p.x, y: LANE_Y[s<=40?0:(s<=80?1:2)] - 15, "font-size": 11,
+      "text-anchor": "middle", fill: "#a39a82", "font-weight": 600 }, String(s));
+  });
+
+  // START / FINISH labels
+  const startP = holePos(1, 0);
+  el("text", { x: startP.x - 4, y: LANE_Y[0] + 30, "font-size": 12, "text-anchor": "middle",
+    fill: "#8a8270", "font-weight": 700, "letter-spacing": "1" }, "START");
+  const finP = holePos(1, 121);
+  el("text", { x: finP.x, y: LANE_Y[2] - 28, "font-size": 12, "text-anchor": "middle",
+    fill: "#8a8270", "font-weight": 700, "letter-spacing": "1" }, "FINISH · 121");
+
+  // Pegs — two-peg leapfrog per player (back peg = previous total, front peg = current)
+  function prevScore(player) {
+    const h = state.current.history.filter(x => x.player === player);
+    if (h.length <= 1) return 0;
+    return h.slice(0, -1).reduce((a, x) => a + x.pts, 0);
+  }
+  function drawPeg(player, score, front) {
+    const c = score === 0 ? null : holePos(player, score);
+    if (!c) return;
+    const color = player === 1 ? state.current.color1 : state.current.color2;
+    el("circle", { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: front ? 7.2 : 5.6,
+      fill: color, opacity: 1, stroke: "#fff", "stroke-width": front ? 2 : 1.5 });
+  }
+  [1, 2].forEach(player => {
+    const cur = player === 1 ? state.current.score1 : state.current.score2;
+    const prev = prevScore(player);
+    if (prev > 0) drawPeg(player, prev, false);
+    if (cur > 0) drawPeg(player, cur, true);
+  });
+}
+
+/* ============================================
+   BUTTONS
+   ============================================ */
+const PEG_BUTTONS = [
+  { label: "Fifteen", pts: 2 },
+  { label: "Thirty-one", pts: 2 },
+  { label: "Pair", pts: 2 },
+  { label: "3 of kind", pts: 6 },
+  { label: "4 of kind", pts: 12 },
+  { label: "Run of 3", pts: 3 },
+  { label: "Run of 4", pts: 4 },
+  { label: "Run of 5", pts: 5 },
+  { label: "Go / last", pts: 1 },
+  { label: "His heels", pts: 2 },
+];
+const SHOW_BUTTONS = [
+  { label: "Fifteen", pts: 2 },
+  { label: "Pair", pts: 2 },
+  { label: "3 of kind", pts: 6 },
+  { label: "4 of kind", pts: 12 },
+  { label: "Run of 3", pts: 3 },
+  { label: "Run of 4", pts: 4 },
+  { label: "Run of 5", pts: 5 },
+  { label: "Flush (4)", pts: 4 },
+  { label: "Flush (5)", pts: 5 },
+  { label: "Nobs", pts: 1 },
+];
+
+function buildButtonGrid(gridId, buttons, isShow) {
+  const panel = document.getElementById(gridId);
+  panel.innerHTML = "";
+  buttons.forEach(b => {
+    const btn = document.createElement("button");
+    btn.className = "peg-btn";
+    btn.innerHTML = `<span class="pts">+${b.pts}</span>${b.label}`;
+    btn.addEventListener("click", () => addToPending(isShow ? "show" : "play", b.pts));
+    panel.appendChild(btn);
+  });
+}
+
+function addToPending(which, pts) {
+  if (which === "play") pendingPlay += pts;
+  else pendingShow += pts;
+  refreshPending();
+}
+function clearPending(which) {
+  if (which === "play") pendingPlay = 0;
+  else pendingShow = 0;
+  refreshPending();
+}
+function commitPending(which) {
+  const pts = which === "play" ? pendingPlay : pendingShow;
+  if (pts <= 0) return;
+  const isShowTotal = which === "show";
+  addScore(activePlayer, pts, `${which === "play" ? "Play" : "Show"} total: ${pts}`, isShowTotal);
+  if (which === "play") pendingPlay = 0;
+  else pendingShow = 0;
+  refreshPending();
+}
+function refreshPending() {
+  document.getElementById("pending-play").textContent = pendingPlay;
+  document.getElementById("pending-show").textContent = pendingShow;
+  document.getElementById("commit-play-pts").textContent = pendingPlay;
+  document.getElementById("commit-show-pts").textContent = pendingShow;
+  const name = activePlayer === 1 ? state.current.name1 : state.current.name2;
+  document.getElementById("commit-play-name").textContent = name;
+  document.getElementById("commit-show-name").textContent = name;
+  const logName = document.getElementById("log-show-name");
+  if (logName) logName.textContent = name;
+  document.getElementById("commit-play").disabled = pendingPlay <= 0;
+  document.getElementById("commit-show").disabled = pendingShow <= 0;
+}
+
+/* ============================================
+   CARD PICKER
+   ============================================ */
+const RANKS = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+const RANK_VAL = {A:1,"2":2,"3":3,"4":4,"5":5,"6":6,"7":7,"8":8,"9":9,"10":10,J:10,Q:10,K:10};
+const RANK_ORD = {A:1,"2":2,"3":3,"4":4,"5":5,"6":6,"7":7,"8":8,"9":9,"10":10,J:11,Q:12,K:13};
+const SUITS = [
+  {key:"S", glyph:"♠", color:"#222"},
+  {key:"H", glyph:"♥", color:"#c8553d"},
+  {key:"D", glyph:"♦", color:"#c8553d"},
+  {key:"C", glyph:"♣", color:"#222"},
+];
+
+function buildCardPicker() {
+  const root = document.getElementById("card-picker");
+  root.innerHTML = "";
+
+  const slotsWrap = document.createElement("div");
+  slotsWrap.innerHTML = `<div class="slot-label">Hand cards + cut</div>`;
+  const slotsRow = document.createElement("div");
+  slotsRow.className = "card-slots";
+  for (let i = 0; i < 4; i++) {
+    const s = document.createElement("div");
+    s.className = "card-slot";
+    s.dataset.idx = i;
+    s.textContent = "?";
+    s.addEventListener("click", () => { pickerState.cards[i] = null; refreshPicker(); });
+    slotsRow.appendChild(s);
+  }
+  const cutSlot = document.createElement("div");
+  cutSlot.className = "card-slot cut";
+  cutSlot.textContent = "cut";
+  cutSlot.addEventListener("click", () => { pickerState.cut = null; refreshPicker(); });
+  slotsRow.appendChild(cutSlot);
+  slotsWrap.appendChild(slotsRow);
+  root.appendChild(slotsWrap);
+
+  const cribRow = document.createElement("div");
+  cribRow.className = "crib-row";
+  cribRow.innerHTML = `<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crib-toggle" /> This is the crib (flush needs all 5)</label>`;
+  root.appendChild(cribRow);
+
+  const suitRow = document.createElement("div");
+  suitRow.className = "suit-row";
+  SUITS.forEach((s, i) => {
+    const sb = document.createElement("button");
+    sb.className = "suit-btn" + (i === 0 ? " active" : "");
+    sb.dataset.suit = s.key;
+    sb.style.color = s.color;
+    sb.textContent = s.glyph;
+    sb.addEventListener("click", () => {
+      pickerState.suit = s.key;
+      root.querySelectorAll(".suit-btn").forEach(b => b.classList.remove("active"));
+      sb.classList.add("active");
+    });
+    suitRow.appendChild(sb);
+  });
+  root.appendChild(suitRow);
+
+  const grid = document.createElement("div");
+  grid.className = "card-grid";
+  RANKS.forEach(r => {
+    const b = document.createElement("button");
+    b.className = "card-btn";
+    b.textContent = r;
+    b.addEventListener("click", () => {
+      const card = { rank: r, suit: pickerState.suit };
+      const idx = pickerState.cards.findIndex(c => c === null);
+      if (idx !== -1) pickerState.cards[idx] = card;
+      else if (pickerState.cut === null) pickerState.cut = card;
+      refreshPicker();
+    });
+    grid.appendChild(b);
+  });
+  root.appendChild(grid);
+
+  const result = document.createElement("div");
+  result.className = "calc-result";
+  result.innerHTML = `<div class="total-line"><span class="total-label">Total</span><strong>0 pts</strong></div><div style="font-size:13px;color:var(--muted);">Pick 4 hand cards + cut card.</div>`;
+  root.appendChild(result);
+
+  const actions = document.createElement("div");
+  actions.className = "custom-row";
+  actions.innerHTML = `
+    <button id="score-cards-btn">Score this hand for <span id="score-cards-name">${activePlayer === 1 ? state.current.name1 : state.current.name2}</span></button>
+    <button id="clear-cards-btn" style="background:transparent;border:1px solid var(--line);color:var(--muted);">Clear</button>
+  `;
+  root.appendChild(actions);
+
+  document.getElementById("crib-toggle").addEventListener("change", e => {
+    pickerState.isCrib = e.target.checked;
+    refreshPicker();
+  });
+  document.getElementById("score-cards-btn").addEventListener("click", () => {
+    if (!pickerState.cards.every(c => c) || !pickerState.cut) { alert("Pick 4 hand cards and 1 cut card first."); return; }
+    const res = countCribbageHand(pickerState.cards, pickerState.cut, pickerState.isCrib);
+    addScore(activePlayer, res.total, `Show total: ${res.total}`, true);
+    pickerState = { cards:[null,null,null,null], cut:null, suit: pickerState.suit, isCrib: false };
+    document.getElementById("crib-toggle").checked = false;
+    refreshPicker();
+  });
+  document.getElementById("clear-cards-btn").addEventListener("click", () => {
+    pickerState = { cards:[null,null,null,null], cut:null, suit: pickerState.suit, isCrib: false };
+    document.getElementById("crib-toggle").checked = false;
+    refreshPicker();
+  });
+}
+
+function refreshPicker() {
+  const root = document.getElementById("card-picker");
+  if (!root) return;
+  const slots = root.querySelectorAll(".card-slots .card-slot");
+  slots.forEach((slot, idx) => {
+    if (idx < 4) {
+      const c = pickerState.cards[idx];
+      if (c) { slot.textContent = c.rank + suitGlyph(c.suit); slot.classList.add("filled"); slot.style.color = suitColor(c.suit); }
+      else { slot.textContent = "?"; slot.classList.remove("filled"); slot.style.color = ""; }
+    } else {
+      if (pickerState.cut) { slot.textContent = pickerState.cut.rank + suitGlyph(pickerState.cut.suit); slot.classList.add("filled"); slot.style.color = suitColor(pickerState.cut.suit); }
+      else { slot.textContent = "cut"; slot.classList.remove("filled"); slot.style.color = ""; }
+    }
+  });
+  const result = root.querySelector(".calc-result");
+  if (pickerState.cards.every(c => c) && pickerState.cut) {
+    const res = countCribbageHand(pickerState.cards, pickerState.cut, pickerState.isCrib);
+    const rows = res.breakdown.map(b =>
+      `<div class="bd-label ${b.pts === 0 ? "bd-zero" : ""}">${b.label}</div>` +
+      `<div class="bd-pts ${b.pts === 0 ? "bd-zero" : ""}">+${b.pts}</div>`
+    ).join("");
+    result.innerHTML =
+      `<div class="total-line"><span class="total-label">Total</span><strong>${res.total} pts</strong></div>` +
+      `<div class="breakdown">${rows}</div>`;
+  } else {
+    result.innerHTML = `<div class="total-line"><span class="total-label">Total</span><strong>0 pts</strong></div><div style="font-size:13px;color:var(--muted);">Pick 4 hand cards + cut card.</div>`;
+  }
+  const nameEl = document.getElementById("score-cards-name");
+  if (nameEl) nameEl.textContent = activePlayer === 1 ? state.current.name1 : state.current.name2;
+}
+function suitGlyph(k) { return SUITS.find(s => s.key === k).glyph; }
+function suitColor(k) { return SUITS.find(s => s.key === k).color; }
+
+/* ============================================
+   COUNTER
+   ============================================ */
+function combinations(arr, k) {
+  if (k === 0) return [[]];
+  if (arr.length < k) return [];
+  const [head, ...rest] = arr;
+  const withHead = combinations(rest, k - 1).map(c => [head, ...c]);
+  const withoutHead = combinations(rest, k);
+  return [...withHead, ...withoutHead];
+}
+function countCribbageHand(handCards, cutCard, isCrib) {
+  const all = [...handCards, cutCard];
+  const breakdown = [];
+  let total = 0;
+  let fifteens = 0;
+  for (let k = 2; k <= 5; k++) {
+    combinations(all, k).forEach(combo => {
+      const sum = combo.reduce((s, c) => s + RANK_VAL[c.rank], 0);
+      if (sum === 15) fifteens++;
+    });
+  }
+  total += fifteens * 2;
+  breakdown.push({ label: `Fifteens (${fifteens})`, pts: fifteens * 2 });
+
+  let pairs = 0;
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (RANK_ORD[all[i].rank] === RANK_ORD[all[j].rank]) pairs++;
+    }
+  }
+  total += pairs * 2;
+  breakdown.push({ label: `Pairs (${pairs})`, pts: pairs * 2 });
+
+  const rankCounts = {};
+  all.forEach(c => { const r = RANK_ORD[c.rank]; rankCounts[r] = (rankCounts[r] || 0) + 1; });
+  const uniqueRanks = Object.keys(rankCounts).map(Number).sort((a, b) => a - b);
+  let bestLen = 1, bestStart = uniqueRanks[0];
+  let curLen = 1, curStart = uniqueRanks[0];
+  for (let i = 1; i < uniqueRanks.length; i++) {
+    if (uniqueRanks[i] === uniqueRanks[i - 1] + 1) {
+      curLen++;
+      if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; }
+    } else { curLen = 1; curStart = uniqueRanks[i]; }
+  }
+  let runPts = 0;
+  let runLabel = "Runs (0)";
+  if (bestLen >= 3) {
+    let multiplier = 1;
+    for (let r = bestStart; r < bestStart + bestLen; r++) multiplier *= rankCounts[r];
+    runPts = bestLen * multiplier;
+    total += runPts;
+    runLabel = `Run of ${bestLen}${multiplier > 1 ? ` × ${multiplier}` : ""}`;
+  }
+  breakdown.push({ label: runLabel, pts: runPts });
+
+  const handSuits = handCards.map(c => c.suit);
+  const allSuits = [...handSuits, cutCard.suit];
+  let flushPts = 0;
+  let flushLabel = "Flush (0)";
+  if (isCrib) {
+    if (allSuits.every(s => s === allSuits[0])) { flushPts = 5; flushLabel = "Flush (5)"; }
+  } else {
+    if (handSuits.every(s => s === handSuits[0])) {
+      if (cutCard.suit === handSuits[0]) { flushPts = 5; flushLabel = "Flush (5)"; }
+      else { flushPts = 4; flushLabel = "Flush (4)"; }
+    }
+  }
+  total += flushPts;
+  breakdown.push({ label: flushLabel, pts: flushPts });
+
+  const nobs = handCards.some(c => c.rank === "J" && c.suit === cutCard.suit);
+  const nobsPts = nobs ? 1 : 0;
+  total += nobsPts;
+  breakdown.push({ label: "Nobs", pts: nobsPts });
+
+  return { total, breakdown };
+}
+
+/* ============================================
+   SCORING ACTIONS
+   ============================================ */
+function addScore(player, pts, label, isShowTotal) {
+  if (!pts || pts <= 0) return;
+  if (gameEnded) return; // ignore taps after a win until reset
+  state.current.history.push({ player, pts, label: label || "" });
+  if (player === 1) state.current.score1 += pts;
+  else state.current.score2 += pts;
+  if (isShowTotal) state.current.showCounts.push(pts);
+  save();
+  refreshUI();
+  maybeEndGame();
+}
+function undoLast(player) {
+  for (let i = state.current.history.length - 1; i >= 0; i--) {
+    if (state.current.history[i].player === player) {
+      const item = state.current.history.splice(i, 1)[0];
+      if (player === 1) state.current.score1 -= item.pts;
+      else state.current.score2 -= item.pts;
+      if (item.label && item.label.startsWith("Show total")) {
+        const v = item.pts;
+        const idx = state.current.showCounts.lastIndexOf(v);
+        if (idx !== -1) state.current.showCounts.splice(idx, 1);
+      }
+      break;
+    }
+  }
+  save();
+  refreshUI();
+}
+
+/* ============================================
+   WIN HANDLING — auto-end at 121
+   ============================================ */
+function maybeEndGame() {
+  if (gameEnded) return;
+  const s1 = state.current.score1, s2 = state.current.score2;
+  if (s1 < 121 && s2 < 121) return;
+
+  gameEnded = true;
+  const winnerIsP1 = s1 >= 121;
+  endedWinnerIsP1 = winnerIsP1;
+  const winner = winnerIsP1 ? state.current.name1 : state.current.name2;
+  const loserScore = winnerIsP1 ? s2 : s1;
+  let skunk = "";
+  if (loserScore < 61) skunk = " · double skunk! ⚡⚡";
+  else if (loserScore < 91) skunk = " · skunk! ⚡";
+
+  // Autosave the finished game
+  state.games.push({
+    date: new Date().toISOString(),
+    name1: state.current.name1,
+    name2: state.current.name2,
+    score1: s1,
+    score2: s2,
+    showCounts: state.current.showCounts.slice(),
+  });
+  save();
+
+  document.getElementById("win-title").textContent = `${winner} wins!`;
+  document.getElementById("win-sub").textContent =
+    `${state.current.name1} ${s1} – ${state.current.name2} ${s2}${skunk}  ·  Game saved.`;
+  document.getElementById("win-modal").style.display = "flex";
+  refreshUI();
+}
+function closeWinNewGame() {
+  document.getElementById("win-modal").style.display = "none";
+  gameEnded = false;
+  endedWinnerIsP1 = null;
+  newGame(true); // reset board, keep names/colors
+}
+function closeWinUndo() {
+  // Remove the autosaved game and undo the winning point (misclick)
+  state.games.pop();
+  document.getElementById("win-modal").style.display = "none";
+  if (endedWinnerIsP1 !== null) undoLast(endedWinnerIsP1 ? 1 : 2);
+  gameEnded = false;
+  endedWinnerIsP1 = null;
+  save();
+  refreshUI();
+}
+
+/* ============================================
+   STATS
+   ============================================ */
+function mean(arr) { return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
+function median(arr) {
+  if (!arr.length) return null;
+  const s=[...arr].sort((a,b)=>a-b);
+  const m=Math.floor(s.length/2);
+  return s.length%2?s[m]:(s[m-1]+s[m])/2;
+}
+function mode(arr) {
+  if (!arr.length) return null;
+  const counts={};
+  arr.forEach(v=>counts[v]=(counts[v]||0)+1);
+  let best=-1, vals=[];
+  Object.entries(counts).forEach(([v,c])=>{
+    if (c>best){best=c;vals=[Number(v)];}
+    else if (c===best) vals.push(Number(v));
+  });
+  if (best===1) return "—";
+  return vals.sort((a,b)=>a-b).join(", ");
+}
+function fmt(v) {
+  if (v===null||v===undefined) return "—";
+  if (typeof v==="string") return v;
+  return Math.round(v*10)/10;
+}
+function refreshStats() {
+  let arr;
+  if (statsScope === "game") arr = state.current.showCounts;
+  else arr = [...state.current.showCounts, ...state.games.flatMap(g => g.showCounts || [])];
+  document.getElementById("stat-mean").textContent = fmt(mean(arr));
+  document.getElementById("stat-median").textContent = fmt(median(arr));
+  document.getElementById("stat-mode").textContent = fmt(mode(arr));
+  document.getElementById("stat-n").textContent = `n = ${arr.length} show count${arr.length===1?"":"s"} (${statsScope === "game" ? "this game" : "all games"})`;
+}
+function refreshHistoryList() {
+  const wrap = document.getElementById("games-list");
+  if (!state.games.length) {
+    wrap.innerHTML = `<div class="empty">No saved games yet. Play one and tap "Finish &amp; save game."</div>`;
+    return;
+  }
+  let html = `<table class="history-table"><thead><tr>
+    <th>Date</th><th>${state.current.name1}</th><th>${state.current.name2}</th><th>Result</th><th>Show counts</th><th></th>
+    </tr></thead><tbody>`;
+  state.games.slice().reverse().forEach((g, idx) => {
+    const realIdx = state.games.length - 1 - idx;
+    const winner = g.score1 >= 121 ? g.name1 : g.name2;
+    const loserScore = g.score1 >= 121 ? g.score2 : g.score1;
+    let tag = "";
+    if (loserScore < 61) tag = " ⚡⚡";
+    else if (loserScore < 91) tag = " ⚡";
+    html += `<tr>
+      <td>${new Date(g.date).toLocaleDateString()} ${new Date(g.date).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</td>
+      <td class="${g.score1 >= 121 ? "winner" : ""}">${g.name1} (${g.score1})</td>
+      <td class="${g.score2 >= 121 ? "winner" : ""}">${g.name2} (${g.score2})</td>
+      <td>${winner}${tag}</td>
+      <td>${(g.showCounts || []).join(", ") || "—"}</td>
+      <td><button class="delete-game" data-idx="${realIdx}" style="background:transparent;border:none;color:#b54a3a;cursor:pointer;font-size:12px;">delete</button></td>
+    </tr>`;
+  });
+  html += "</tbody></table>";
+  wrap.innerHTML = html;
+  wrap.querySelectorAll(".delete-game").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (confirm("Delete this game?")) {
+        state.games.splice(Number(btn.dataset.idx), 1);
+        save();
+        refreshUI();
+      }
+    });
+  });
+}
+
+/* ============================================
+   UI WIRING
+   ============================================ */
+function refreshUI() {
+  document.getElementById("score1").textContent = state.current.score1;
+  document.getElementById("score2").textContent = state.current.score2;
+  document.getElementById("score1").style.color = state.current.color1;
+  document.getElementById("score2").style.color = state.current.color2;
+  document.getElementById("swatch1").style.background = state.current.color1;
+  document.getElementById("swatch2").style.background = state.current.color2;
+
+  const pill1 = document.getElementById("pill1");
+  const pill2 = document.getElementById("pill2");
+  pill1.textContent = state.current.name1;
+  pill2.textContent = state.current.name2;
+  if (activePlayer === 1) {
+    pill1.classList.add("active"); pill2.classList.remove("active");
+    pill1.style.background = state.current.color1;
+    pill2.style.background = "#fff";
+  } else {
+    pill2.classList.add("active"); pill1.classList.remove("active");
+    pill2.style.background = state.current.color2;
+    pill1.style.background = "#fff";
+  }
+
+  const undoBtn = document.getElementById("undo-btn");
+  if (undoBtn) undoBtn.textContent = `Undo last for ${activePlayer === 1 ? state.current.name1 : state.current.name2}`;
+
+  const nameEl = document.getElementById("score-cards-name");
+  if (nameEl) nameEl.textContent = activePlayer === 1 ? state.current.name1 : state.current.name2;
+
+  refreshPending();
+  renderBoard();
+  refreshStats();
+  refreshHistoryList();
+}
+
+function openColorPicker(player, anchorEl) {
+  document.querySelectorAll(".color-popover").forEach(el => el.remove());
+  const pop = document.createElement("div");
+  pop.className = "color-popover";
+  COLOR_PALETTE.forEach(c => {
+    const b = document.createElement("button");
+    b.style.background = c;
+    b.addEventListener("click", () => {
+      if (player === 1) state.current.color1 = c;
+      else state.current.color2 = c;
+      save();
+      refreshUI();
+      pop.remove();
+    });
+    pop.appendChild(b);
+  });
+  const rect = anchorEl.getBoundingClientRect();
+  pop.style.top = (rect.bottom + window.scrollY + 6) + "px";
+  pop.style.left = (rect.left + window.scrollX - 30) + "px";
+  document.body.appendChild(pop);
+  setTimeout(() => {
+    document.addEventListener("click", function onDoc(e) {
+      if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener("click", onDoc); }
+    });
+  }, 0);
+}
+
+function newGame(keepIdentity) {
+  state.current = {
+    name1: keepIdentity ? state.current.name1 : "Dave",
+    name2: keepIdentity ? state.current.name2 : "Jen",
+    color1: keepIdentity ? state.current.color1 : DEFAULT_COLOR_1,
+    color2: keepIdentity ? state.current.color2 : DEFAULT_COLOR_2,
+    score1: 0,
+    score2: 0,
+    showCounts: [],
+    history: [],
+  };
+  pendingPlay = 0; pendingShow = 0;
+  gameEnded = false; endedWinnerIsP1 = null;
+  document.getElementById("name1").value = state.current.name1;
+  document.getElementById("name2").value = state.current.name2;
+  save();
+  refreshUI();
+}
+
+function finishAndSave() {
+  if (state.current.score1 === 0 && state.current.score2 === 0) {
+    alert("No score yet — nothing to save.");
+    return;
+  }
+  state.games.push({
+    date: new Date().toISOString(),
+    name1: state.current.name1,
+    name2: state.current.name2,
+    score1: state.current.score1,
+    score2: state.current.score2,
+    showCounts: state.current.showCounts.slice(),
+  });
+  newGame(true);
+}
+
+// Tabs
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+  });
+});
+
+// Player pills
+document.getElementById("pill1").addEventListener("click", () => { activePlayer = 1; refreshUI(); });
+document.getElementById("pill2").addEventListener("click", () => { activePlayer = 2; refreshUI(); });
+
+// Mode toggles
+document.querySelectorAll(".mode-tog").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".mode-tog").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll(".mode-content").forEach(c => c.classList.remove("active"));
+    document.querySelector(`.mode-content[data-mode="${btn.dataset.mode}"]`).classList.add("active");
+  });
+});
+
+// Stats toggles
+document.getElementById("stats-game").addEventListener("click", () => {
+  statsScope = "game";
+  document.getElementById("stats-game").classList.add("active");
+  document.getElementById("stats-all").classList.remove("active");
+  refreshStats();
+});
+document.getElementById("stats-all").addEventListener("click", () => {
+  statsScope = "all";
+  document.getElementById("stats-all").classList.add("active");
+  document.getElementById("stats-game").classList.remove("active");
+  refreshStats();
+});
+
+// Names
+document.getElementById("name1").addEventListener("input", e => {
+  state.current.name1 = e.target.value || "Dave";
+  save();
+  refreshUI();
+});
+document.getElementById("name2").addEventListener("input", e => {
+  state.current.name2 = e.target.value || "Jen";
+  save();
+  refreshUI();
+});
+
+// Undo
+document.getElementById("undo-btn").addEventListener("click", () => undoLast(activePlayer));
+
+// Commit / clear pending
+document.getElementById("commit-play").addEventListener("click", () => commitPending("play"));
+document.getElementById("clear-play").addEventListener("click", () => clearPending("play"));
+document.getElementById("commit-show").addEventListener("click", () => commitPending("show"));
+document.getElementById("clear-show").addEventListener("click", () => clearPending("show"));
+
+// Manual show count — in-app 10-key (no OS keyboard)
+let keypadVal = "";
+let keypadPlayer = 1;
+function openKeypad() {
+  keypadVal = "";
+  keypadPlayer = activePlayer; // lock target player when the pad opens
+  document.getElementById("keypad-name").textContent = keypadPlayer === 1 ? state.current.name1 : state.current.name2;
+  updateKeypad();
+  document.getElementById("keypad-modal").style.display = "flex";
+}
+function closeKeypad() { document.getElementById("keypad-modal").style.display = "none"; }
+function updateKeypad() {
+  const v = keypadVal === "" ? "0" : keypadVal;
+  document.getElementById("keypad-value").textContent = v;
+  document.getElementById("keypad-logval").textContent = v;
+}
+function keypadPress(k) {
+  if (k === "back") keypadVal = keypadVal.slice(0, -1);
+  else if (k === "clear") keypadVal = "";
+  else {
+    const next = (keypadVal + k).replace(/^0+(?=\d)/, "");
+    if (Number(next) <= 29) keypadVal = next; // valid show counts are 0–29
+  }
+  updateKeypad();
+}
+document.getElementById("show-total-display").addEventListener("click", openKeypad);
+document.querySelectorAll("#keypad-modal .keypad-grid button").forEach(b => {
+  b.addEventListener("click", () => keypadPress(b.dataset.k));
+});
+document.getElementById("keypad-cancel").addEventListener("click", closeKeypad);
+document.getElementById("keypad-log").addEventListener("click", () => {
+  if (gameEnded) { closeKeypad(); return; }
+  const v = Number(keypadVal === "" ? "0" : keypadVal);
+  if (v < 0 || v > 29) return;
+  if (v > 0) {
+    addScore(keypadPlayer, v, `Show total: ${v}`, true);
+  } else {
+    // a 0-point hand still counts toward show-count stats
+    state.current.showCounts.push(0);
+    save();
+    refreshUI();
+  }
+  closeKeypad();
+});
+
+// Game controls
+document.getElementById("finish-game").addEventListener("click", finishAndSave);
+document.getElementById("new-game").addEventListener("click", () => {
+  if (state.current.score1 > 0 || state.current.score2 > 0) {
+    if (!confirm("Current game has a score. Reset without saving?")) return;
+  }
+  newGame(true);
+});
+document.getElementById("abandon-game").addEventListener("click", () => {
+  if (confirm("Abandon current game (no save)?")) newGame(false);
+});
+
+// Winner modal buttons
+document.getElementById("win-new").addEventListener("click", closeWinNewGame);
+document.getElementById("win-undo").addEventListener("click", closeWinUndo);
+
+// Export / import / clear
+document.getElementById("export-json").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `cribbage-data-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+document.getElementById("import-json").addEventListener("click", () => {
+  document.getElementById("import-file").click();
+});
+document.getElementById("import-file").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (data.current && data.games) {
+        state = data;
+        save();
+        document.getElementById("name1").value = state.current.name1;
+        document.getElementById("name2").value = state.current.name2;
+        gameEnded = (state.current.score1 >= 121 || state.current.score2 >= 121);
+        refreshUI();
+        alert("Imported.");
+      } else { alert("File doesn't look like cribbage data."); }
+    } catch (err) { alert("Couldn't parse file."); }
+  };
+  reader.readAsText(f);
+});
+document.getElementById("clear-all").addEventListener("click", () => {
+  if (confirm("Clear ALL history and current game? This cannot be undone.")) {
+    state = { current: { name1:"Dave", name2:"Jen", color1:DEFAULT_COLOR_1, color2:DEFAULT_COLOR_2, score1:0, score2:0, showCounts:[], history:[] }, games: [] };
+    gameEnded = false; endedWinnerIsP1 = null;
+    save();
+    document.getElementById("name1").value = state.current.name1;
+    document.getElementById("name2").value = state.current.name2;
+    refreshUI();
+  }
+});
+
+// Color swatches
+document.getElementById("swatch1").addEventListener("click", (e) => { e.stopPropagation(); openColorPicker(1, e.currentTarget); });
+document.getElementById("swatch2").addEventListener("click", (e) => { e.stopPropagation(); openColorPicker(2, e.currentTarget); });
+
+/* ============================================
+   INIT
+   ============================================ */
+load();
+buildButtonGrid("btn-grid-play", PEG_BUTTONS, false);
+buildButtonGrid("btn-grid-show", SHOW_BUTTONS, true);
+buildCardPicker();
+document.getElementById("name1").value = state.current.name1;
+document.getElementById("name2").value = state.current.name2;
+refreshUI();
+
+/* ============================================
+   ANTI-BOUNCE — kill webview rubber-band on tap
+   (works in Safari, Chrome, and embedded viewers
+   like Readdle Documents that ignore CSS overscroll)
+   ============================================ */
+(function () {
+  var scroller = document.getElementById("scroll");
+  if (!scroller) return;
+
+  // When the page fits, fully disable scrolling so there is no native scroll
+  // layer to bounce. Only enable scrolling if content actually overflows.
+  function syncScrollable() {
+    var overflowing = scroller.scrollHeight > scroller.clientHeight + 1;
+    scroller.style.overflowY = overflowing ? "auto" : "hidden";
+  }
+  var pending = false;
+  function scheduleSync() {
+    if (pending) return;
+    pending = true;
+    (window.requestAnimationFrame || setTimeout)(function () { pending = false; syncScrollable(); }, 0);
+  }
+  syncScrollable();
+  document.addEventListener("click", scheduleSync, true);
+  window.addEventListener("resize", scheduleSync);
+  window.addEventListener("orientationchange", function () { setTimeout(syncScrollable, 250); });
+
+  var startY = 0;
+  scroller.addEventListener("touchstart", function (e) {
+    startY = e.touches ? e.touches[0].clientY : 0;
+    var max = scroller.scrollHeight - scroller.clientHeight;
+    if (max > 0) {
+      if (scroller.scrollTop <= 0) scroller.scrollTop = 1;
+      else if (scroller.scrollTop >= max) scroller.scrollTop = max - 1;
+    }
+  }, { passive: true });
+
+  // Edge-detection: allow a drag ONLY when the scroller can actually move that
+  // direction; otherwise cancel it so nothing bounces.
+  scroller.addEventListener("touchmove", function (e) {
+    var curY = e.touches ? e.touches[0].clientY : 0;
+    var max = scroller.scrollHeight - scroller.clientHeight;
+    if (max <= 0) { e.preventDefault(); return; }
+    var atTop = scroller.scrollTop <= 0;
+    var atBottom = scroller.scrollTop >= max;
+    if ((atTop && curY > startY) || (atBottom && curY < startY)) e.preventDefault();
+  }, { passive: false });
+
+  // Anything dragged outside the scroller (modals, board, header) never moves.
+  document.addEventListener("touchmove", function (e) {
+    var inScroller = e.target && e.target.closest && e.target.closest("#scroll");
+    if (!inScroller) e.preventDefault();
+  }, { passive: false });
+})();
+</script>
+</body>
+</html>
